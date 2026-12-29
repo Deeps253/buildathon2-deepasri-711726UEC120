@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triple Integral Lab: Cylindrical ECE Component</title>
+<style>
+:root{color-scheme:light;--bg:#edf1f4;--card:#fff;--ink:#17232e;--mute:#566674;--line:#cbd5dd;--acc:#a3521f}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a23;--card:#182531;--ink:#e8eef3;--mute:#9fb0be;--line:#304252;--acc:#e69a60}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header,main{max-width:1180px;margin:auto;padding:16px}
+h1{margin:0;font-size:1.6rem}
+header p{margin:4px 0;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+canvas{width:100%;aspect-ratio:10/7;display:block;touch-action:none;cursor:grab}
+label{display:block;margin-top:10px;font-size:.9rem}
+input[type=range],select{width:100%;accent-color:var(--acc)}
+select,button{font:inherit;padding:7px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer;margin:10px 6px 0 0}
+h2{font-size:1rem;margin:16px 0 0;border-top:1px solid var(--line);padding-top:12px}
+h2:first-child{border:0;margin:0;padding:0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
+td{padding:5px 0;border-bottom:1px solid var(--line)}
+td+td{text-align:right;font-weight:600}
+.f{font-size:1.05rem;color:var(--acc);overflow-x:auto;white-space:nowrap}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<h1>Triple Integral Lab</h1>
+<p>Build a cylindrical electronic component from small volume elements, dV = r dr dθ dz. Drag to rotate.</p>
+</header>
+<main>
+<section>
+<canvas id="c" width="1000" height="700" aria-label="3D view of the cylinder"></canvas>
+<button id="play">Play integration</button><button id="full">Show full solid</button>
+<label>Integration progress <input type="range" id="prog" min="0" max="1" step="0.001" value="1"></label>
+<label><input type="checkbox" id="cut" checked> Cut away a quarter to see inside</label>
+<div class="f" id="formula"></div>
+<p id="step"></p>
+</section>
+<section>
+<h2>Dimensions</h2>
+<label>Radius R: <b id="Rv"></b> cm<input type="range" id="R" min="0.5" max="4" step="0.1" value="2"></label>
+<label>Height H: <b id="Hv"></b> cm<input type="range" id="H" min="1" max="10" step="0.1" value="5"></label>
+<h2>Heat generation density q (W/cm³)</h2>
+<label><select id="q" aria-label="Density model">
+<option value="u">Uniform: q = 1</option>
+<option value="hot">Hot core: q = 1 − (r/R)²</option>
+<option value="skin">Hot surface: q = r/R</option>
+<option value="ax">Hotter toward top: q = z/H</option>
+</select></label>
+<h2>Numerical resolution</h2>
+<label>Radial slices: <b id="nrv"></b><input type="range" id="nr" min="1" max="10" value="4"></label>
+<label>Angular slices: <b id="ntv"></b><input type="range" id="nt" min="4" max="36" step="4" value="16"></label>
+<label>Height slices: <b id="nzv"></b><input type="range" id="nz" min="1" max="10" value="5"></label>
+<label>Sample point in each element<select id="s"><option value="0">Inner, lower corner</option><option value="0.5">Midpoint</option></select></label>
+<h2>Results</h2>
+<table>
+<tr><td>Volume πR²H</td><td id="V"></td></tr>
+<tr><td>Exact total power ∭q dV</td><td id="ex"></td></tr>
+<tr><td>Riemann sum (all elements)</td><td id="ap"></td></tr>
+<tr><td>Error</td><td id="er"></td></tr>
+<tr><td>Accumulated so far</td><td id="ac"></td></tr>
+</table>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),TAU=2*Math.PI;
+let yaw=-.6,pitch=.5,drag=null,anim=0;
+const dens={u:()=>1,hot:r=>1-r*r,skin:r=>r,ax:(r,z)=>z};// r and z are fractions of R and H
+const factor={u:1,hot:.5,skin:2/3,ax:.5};
+function draw(){
+ const R=+$('R').value,H=+$('H').value,nr=+$('nr').value,nt=+$('nt').value,nz=+$('nz').value,s=+$('s').value,m=$('q').value;
+ const dr=R/nr,dt=TAU/nt,dz=H/nz,N=nr*nt*nz,k=Math.round($('prog').value*N);
+ let sum=0,acc=0;
+ for(let i=0;i<N;i++){
+  const r=i%nr,z=Math.floor(i/(nr*nt));
+  const v=dens[m]((r+s)/nr,(z+s)/nz)*(r+s)*dr*dr*dt*dz;
+  sum+=v;if(i<k)acc+=v;
+ }
+ const gone=t=>$('cut').checked&&t>=nt*3/4;
+ const on=(r,t,z)=>r>=0&&r<nr&&z>=0&&z<nz&&!gone(t)&&(z*nt+t)*nr+r<k;
+ const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+ const P=(r,a,z)=>{const X=r*Math.cos(a),Y=r*Math.sin(a),u=X*cy-Y*sy,w=X*sy+Y*cy,h=z-H/2;
+  return[500+u*56,350-(h*cp+w*sp)*56,h*sp-w*cp]};
+ const faces=[];
+ for(let z=0;z<nz;z++)for(let t=0;t<nt;t++)for(let r=0;r<nr;r++){
+  if(!on(r,t,z))continue;
+  const r0=r*dr,r1=r0+dr,a=t*dt,b=a+dt,z0=z*dz,z1=z0+dz,q=dens[m]((r+.5)/nr,(z+.5)/nz);
+  const add=p=>{const pts=p.map(v=>P(...v));faces.push({pts,q,d:pts.reduce((n,v)=>n+v[2],0)/4})};
+  const arc=(rad,h)=>[[rad,a,h],[rad,(a+b)/2,h],[rad,b,h]];
+  const ring=h=>add([...arc(r1,h),...arc(r0,h).reverse()]);
+  const wall=rad=>add([...arc(rad,z0),...arc(rad,z1).reverse()]);
+  const side=g=>add([[r0,g,z0],[r1,g,z0],[r1,g,z1],[r0,g,z1]]);
+  if(!on(r,t,z+1))ring(z1);
+  if(!on(r,t,z-1))ring(z0);
+  if(!on(r+1,t,z))wall(r1);
+  if(r&&!on(r-1,t,z))wall(r0);
+  if(!on(r,(t+nt-1)%nt,z))side(a);
+  if(!on(r,(t+1)%nt,z))side(b);
+ }
+ faces.sort((a,b)=>a.d/a.pts.length*4-b.d/b.pts.length*4);
+ x.clearRect(0,0,1000,700);
+ x.lineWidth=1;x.strokeStyle='#0b1a2680';
+ for(const f of faces){
+  x.beginPath();f.pts.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.closePath();
+  x.fillStyle=`hsl(${215-200*f.q} 70% 52%)`;x.fill();x.stroke();
+ }
+ const exact=factor[m]*Math.PI*R*R*H;
+ for(const id of['R','H'])$(id+'v').textContent=(+$(id).value).toFixed(1);
+ for(const id of['nr','nt','nz'])$(id+'v').textContent=$(id).value;
+ $('V').textContent=(Math.PI*R*R*H).toFixed(2)+' cm³';
+ $('ex').textContent=exact.toFixed(2)+' W';
+ $('ap').textContent=sum.toFixed(2)+' W';
+ $('er').textContent=(Math.abs(sum-exact)/exact*100).toFixed(2)+' %';
+ $('ac').textContent=acc.toFixed(2)+' W';
+ $('formula').textContent=`P = ∫₀^${H.toFixed(1)} ∫₀^2π ∫₀^${R.toFixed(1)} q(r,z) r dr dθ dz`;
+ $('step').textContent=`${k} of ${N} elements added (order: r, then θ, then z). Blue is low density, red is high.`;
+}
+function stop(){cancelAnimationFrame(anim);anim=0;$('play').textContent='Play integration'}
+$('play').onclick=()=>{
+ if(anim)return stop();
+ if(+$('prog').value>=1)$('prog').value=0;
+ $('play').textContent='Pause';
+ let last=performance.now();
+ const tick=now=>{
+  $('prog').value=+$('prog').value+Math.max(0,now-last)/10000;last=now;draw();
+  if(+$('prog').value<1)anim=requestAnimationFrame(tick);else stop();
+ };
+ anim=requestAnimationFrame(tick);
+};
+$('full').onclick=()=>{stop();$('prog').value=1;draw()};
+document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',draw));
+c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};
+c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{
+ if(!drag)return;
+ yaw+=(e.clientX-drag[0])*.01;
+ pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*.01));
+ drag=[e.clientX,e.clientY];draw();
+};
+draw();
+</script>
+</body>
+</html>
